@@ -29,7 +29,9 @@
 #include <linux/regmap.h>
 #include <linux/random.h>
 #include <linux/ktime.h>
+#include <linux/rtc.h>
 #include <linux/gpio.h>
+#include <linux/of.h>
 #include <linux/of_gpio.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/mca/common/mca_log.h>
@@ -226,7 +228,8 @@ static u8 fg_checksum(u8 *data, u8 len)
 	return 0xFF - sum;
 }
 
-static int fg_mac_read_block(struct bq_fg_chip *bq, u16 cmd, u8 *buf, u8 len)
+static int fg_mac_read_block_checked(struct bq_fg_chip *bq, u16 cmd,
+				     u8 *buf, u8 len, bool strict)
 {
 	int ret;
 	u8 cksum_calc, cksum;
@@ -258,6 +261,11 @@ static int fg_mac_read_block(struct bq_fg_chip *bq, u16 cmd, u8 *buf, u8 len)
 	cksum = t_buf[34];
 	t_len = t_buf[35];
 
+	/* Only strict readers require a matching, complete MAC response. */
+	if (strict && (t_len < len + 4 || t_len > 36 ||
+		       t_buf[0] != (u8)cmd || t_buf[1] != (u8)(cmd >> 8)))
+		return -EBADMSG;
+
 	if (t_len > 41)
 		t_len = 41;
 
@@ -267,13 +275,18 @@ static int fg_mac_read_block(struct bq_fg_chip *bq, u16 cmd, u8 *buf, u8 len)
 	cksum_calc = fg_checksum(t_buf, t_len - 2);
 	if (cksum_calc != cksum) {
 		fg_err("%s failed to checksum\n", bq->log_tag);
-		return 1;
+		return strict ? -EBADMSG : 1;
 	}
 
 	for (i = 0; i < len; i++)
 		buf[i] = t_buf[i+2];
 
 	return 0;
+}
+
+static int fg_mac_read_block(struct bq_fg_chip *bq, u16 cmd, u8 *buf, u8 len)
+{
+	return fg_mac_read_block_checked(bq, cmd, buf, len, false);
 }
 
 static int fg_mac_write_block(struct bq_fg_chip *bq, u16 cmd, u8 *data, u8 len)
@@ -1078,21 +1091,23 @@ retry:
 	return dc;
 }
 
-static unsigned int get_delta_soh(struct bq_fg_chip *bq)
+static unsigned int get_delta_soh(struct bq_fg_chip *bq, bool log)
 {
 	unsigned int delta_soh = 0;
 	int delta_termv = 0;
 	int i = 0;
 
 	if (!bq->term_vol || !bq->initial_termv || !bq->soh_comp_array) {
-		fg_err("%s not support soh compsation\n", bq->log_tag);
+		if (log)
+			fg_err("%s not support soh compsation\n", bq->log_tag);
 		return 0;
 	}
 
 	delta_termv = bq->term_vol - bq->initial_termv;
 
 	if (bq->soh_comp_len % 2) {
-		fg_err("%s invalid soh_comp_array\n", bq->log_tag);
+		if (log)
+			fg_err("%s invalid soh_comp_array\n", bq->log_tag);
 		return 0;
 	}
 
@@ -1106,48 +1121,55 @@ static unsigned int get_delta_soh(struct bq_fg_chip *bq)
 		delta_soh = bq->soh_comp_array[bq->soh_comp_len-1];
 	if (delta_soh > 20)
 		delta_soh = 20;
-	fg_err("%s %s:%d,%d\n", bq->log_tag, __func__, delta_termv, delta_soh);
+	if (log)
+		fg_err("%s %s:%d,%d\n", bq->log_tag, __func__, delta_termv, delta_soh);
 
 	return delta_soh;
+}
+
+static int fg_sample_soh(struct bq_fg_chip *bq, u16 *soh)
+{
+	int ret;
+
+	ret = fg_read_word(bq, bq->regs[BQ_FG_REG_SOH], soh);
+	if (ret < 0) {
+		msleep(10);
+		ret = fg_read_word(bq, bq->regs[BQ_FG_REG_SOH], soh);
+	}
+
+	return ret;
+}
+
+static int fg_compensated_soh(struct bq_fg_chip *bq, u16 soh, bool log)
+{
+	int delta_soh = get_delta_soh(bq, log);
+	int result;
+
+	soh += delta_soh;
+	result = min_t(int, soh, 100);
+
+	if (log)
+		fg_err("%s soh=%d,%d\n", bq->log_tag, result, delta_soh);
+	return result;
 }
 
 static int fg_read_soh(struct bq_fg_chip *bq)
 {
 	u16 soh = 0;
-	bool retry = false;
-	int ret = 0;
-	int delta_soh = 0;
 
-	if (bq->fake_soh != 0) {
-		soh = bq->fake_soh;
-		return soh;
+	if (bq->fake_soh != 0)
+		return (u16)bq->fake_soh;
+
+	if (fg_sample_soh(bq, &soh) < 0) {
+		fg_err("%s failed to read SOH\n", bq->log_tag);
+		soh = 50;
+		if (bq->i2c_error_count < 10)
+			bq->i2c_error_count++;
+	} else if (bq->i2c_error_count > 0) {
+		bq->i2c_error_count = 0;
 	}
 
-retry:
-	ret = fg_read_word(bq, bq->regs[BQ_FG_REG_SOH], &soh);
-	if (ret < 0) {
-		if (!retry) {
-			retry = true;
-			msleep(10);
-			goto retry;
-		} else {
-			fg_err("%s failed to read SOH\n", bq->log_tag);
-			soh = 50;
-			if(bq-> i2c_error_count < 10)
-				bq->i2c_error_count++;
-		}
-	}
-	else
-	{
-		if(bq->i2c_error_count > 0)
-			bq->i2c_error_count = 0;
-	}
-	delta_soh = get_delta_soh(bq);
-	soh += delta_soh;
-	if (soh > 100)
-		soh = 100;
-	fg_err("%s soh=%d,%d\n", bq->log_tag, soh, delta_soh);
-	return soh;
+	return fg_compensated_soh(bq, soh, true);
 }
 
 #if 0
@@ -3909,6 +3931,13 @@ static int fg_prop_is_writeable(struct power_supply *psy, enum power_supply_prop
 	return ret;
 }
 
+static const struct attribute_group battery_health_group;
+
+static const struct attribute_group *battery_health_groups[] = {
+	&battery_health_group,
+	NULL,
+};
+
 static int fg_init_psy(struct bq_fg_chip *bq)
 {
 	struct power_supply_config fg_psy_cfg = {};
@@ -3922,6 +3951,8 @@ static int fg_init_psy(struct bq_fg_chip *bq)
 	fg_psy_cfg.supplied_to = mtk_bms_supplied_to;
 	fg_psy_cfg.num_supplicants = ARRAY_SIZE(mtk_bms_supplied_to);
 	fg_psy_cfg.drv_data = bq;
+	if (of_machine_is_compatible("mediatek,MT6991"))
+		fg_psy_cfg.attr_grp = battery_health_groups;
 
 	bq->fg_psy = devm_power_supply_register(bq->dev, &bq->fg_psy_d, &fg_psy_cfg);
 	if (IS_ERR(bq->fg_psy)) {
@@ -4115,20 +4146,9 @@ static ssize_t fg_store_log_level(struct device *dev, struct device_attribute *a
 	return count;
 }
 
-static ssize_t fg_show_manufacturing_date(struct device *dev, struct device_attribute *attr, char *buf)
+static void fg_decode_manufacturing_date(const u8 *t_buf, char *manufacturing_date)
 {
-	struct i2c_client *client = to_i2c_client(dev);
-	struct bq_fg_chip *bq = i2c_get_clientdata(client);
-	u8 t_buf[64] = { 0 };
-	int ret = 0;
-	char manufacturing_date[] = {'2', '0', '2', '0', '0', '0', '0', '0', '\0'};
-
-	ret = fg_mac_read_block(bq, FG_MAC_CMD_BATT_SN, t_buf, 32);
-	if (ret < 0) {
-		fg_err("failed to get BATT_SN\n");
-		return ret;
-	}
-
+	memcpy(manufacturing_date, "20200000", sizeof("20200000"));
 	manufacturing_date[3] = '0' + (t_buf[6] & 0xF);
 	manufacturing_date[6] = '0' + (t_buf[8] & 0xF);
 	manufacturing_date[7] = '0' + (t_buf[9] & 0xF);
@@ -4150,6 +4170,23 @@ static ssize_t fg_show_manufacturing_date(struct device *dev, struct device_attr
 		manufacturing_date[5] = '0' + (t_buf[7] & 0xF);
 		break;
 	}
+}
+
+static ssize_t fg_show_manufacturing_date(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct i2c_client *client = to_i2c_client(dev);
+	struct bq_fg_chip *bq = i2c_get_clientdata(client);
+	u8 t_buf[64] = { 0 };
+	int ret = 0;
+	char manufacturing_date[9];
+
+	ret = fg_mac_read_block(bq, FG_MAC_CMD_BATT_SN, t_buf, 32);
+	if (ret < 0) {
+		fg_err("failed to get BATT_SN\n");
+		return ret;
+	}
+
+	fg_decode_manufacturing_date(t_buf, manufacturing_date);
 
 	ret = scnprintf(buf, PAGE_SIZE, "%s", manufacturing_date);
 	fg_err("%s:%s\n", __func__, buf);
@@ -4190,13 +4227,26 @@ static bool is_all_digits(const char *str) {
     return true;
 }
 
+static void fg_decode_first_usage_date(const u8 *record, char *date)
+{
+	date[0] = '2';
+	date[1] = '0';
+	date[2] = '0' + record[11] / 10;
+	date[3] = '0' + record[11] % 10;
+	date[4] = '0' + record[12] / 10;
+	date[5] = '0' + record[12] % 10;
+	date[6] = '0' + record[13] / 10;
+	date[7] = '0' + record[13] % 10;
+	date[8] = '\0';
+}
+
 static ssize_t fg_show_first_usage_date(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct i2c_client *client = to_i2c_client(dev);
 	struct bq_fg_chip *bq = i2c_get_clientdata(client);
 	u8 t_buf[64] = { 0 };
 	int ret;
-	char first_usage_date[] = {'2', '0', '0', '0', '0', '0', '0', '0', '\0'};
+	char first_usage_date[9];
 	char data[64];
 
 	ret = fg_mac_read_block(bq, FG_MAC_CMD_UI_SOH, t_buf, 32);
@@ -4206,14 +4256,7 @@ static ssize_t fg_show_first_usage_date(struct device *dev, struct device_attrib
 		return ret;
 	}
 
-	first_usage_date[0] = '2';/*固定头*/
-	first_usage_date[1] = '0';/*固定头*/
-	first_usage_date[2] = '0' + t_buf[11] / 10;/*年份的倒数第二位数字*/
-	first_usage_date[3] = '0' + t_buf[11] % 10;/*年份的倒数第一位数字*/
-	first_usage_date[4] = '0' + t_buf[12] / 10;/*月份第一位数字*/
-	first_usage_date[5] = '0' + t_buf[12] % 10;/*月份第二位数字*/
-	first_usage_date[6] = '0' + t_buf[13] / 10;/*日第一位数字*/
-	first_usage_date[7] = '0' + t_buf[13] % 10;/*日第二位数字*/
+	fg_decode_first_usage_date(t_buf, first_usage_date);
 
 	ret = scnprintf(data, PAGE_SIZE, "%s", first_usage_date);
 
@@ -4240,6 +4283,103 @@ static ssize_t fg_show_first_usage_date(struct device *dev, struct device_attrib
 
 	return ret;
 }
+
+static s64 fg_pack_date_seconds(const char *date)
+{
+	struct rtc_time tm = {};
+	int value = 0;
+	int i;
+
+	for (i = 0; i < 8; i++) {
+		if (date[i] < '0' || date[i] > '9')
+			return -ENODATA;
+		value = value * 10 + date[i] - '0';
+	}
+
+	tm.tm_year = value / 10000 - 1900;
+	tm.tm_mon = value / 100 % 100 - 1;
+	tm.tm_mday = value % 100;
+	if (rtc_valid_tm(&tm))
+		return -ENODATA;
+
+	return rtc_tm_to_time64(&tm);
+}
+
+static ssize_t state_of_health_show(struct device *dev,
+				    struct device_attribute *attr, char *buf)
+{
+	struct bq_fg_chip *bq = power_supply_get_drvdata(to_power_supply(dev));
+	u16 soh;
+	int ret;
+
+	ret = fg_sample_soh(bq, &soh);
+	/* The vendor Health HAL maps read errors to 0, a valid percentage. */
+	if (ret || soh > 100)
+		return sysfs_emit(buf, "-1\n");
+
+	return sysfs_emit(buf, "%d\n",
+			  soh ? fg_compensated_soh(bq, soh, false) : 0);
+}
+static DEVICE_ATTR_RO(state_of_health);
+
+static ssize_t pack_manufacturing_date_show(struct device *dev,
+					   struct device_attribute *attr,
+					   char *buf)
+{
+	struct bq_fg_chip *bq = power_supply_get_drvdata(to_power_supply(dev));
+	u8 record[10];
+	char date[9];
+	s64 seconds;
+	int ret;
+
+	ret = fg_mac_read_block_checked(bq, FG_MAC_CMD_BATT_SN,
+				       record, sizeof(record), true);
+	if (ret)
+		return ret;
+
+	fg_decode_manufacturing_date(record, date);
+	seconds = fg_pack_date_seconds(date);
+	return seconds < 0 ? seconds : sysfs_emit(buf, "%lld\n", seconds);
+}
+
+static ssize_t pack_first_usage_date_show(struct device *dev,
+					 struct device_attribute *attr, char *buf)
+{
+	struct bq_fg_chip *bq = power_supply_get_drvdata(to_power_supply(dev));
+	u8 record[14];
+	char date[9];
+	s64 seconds;
+	int ret;
+
+	ret = fg_mac_read_block_checked(bq, FG_MAC_CMD_UI_SOH,
+				       record, sizeof(record), true);
+	if (ret)
+		return ret;
+
+	fg_decode_first_usage_date(record, date);
+	/* The legacy sysfs date substitutes a fixed day for this record. */
+	if (!strncmp(date, FW_VERSION_0913, strlen(FW_VERSION_0913)))
+		return -ENODATA;
+
+	seconds = fg_pack_date_seconds(date);
+	return seconds < 0 ? seconds : sysfs_emit(buf, "%lld\n", seconds);
+}
+
+static struct device_attribute battery_health_manufacturing_date =
+	__ATTR(manufacturing_date, 0444, pack_manufacturing_date_show, NULL);
+static struct device_attribute battery_health_first_usage_date =
+	__ATTR(first_usage_date, 0444, pack_first_usage_date_show, NULL);
+
+static struct attribute *battery_health_attrs[] = {
+	&dev_attr_state_of_health.attr,
+	&battery_health_manufacturing_date.attr,
+	&battery_health_first_usage_date.attr,
+	NULL,
+};
+
+static const struct attribute_group battery_health_group = {
+	.attrs = battery_health_attrs,
+};
 
 static void remove_whitespace(const char *src, char *dest) {
     int j = 0;
