@@ -9268,8 +9268,6 @@ static int mtk_charger_probe(struct platform_device *pdev)
 	if (!info)
 		return -ENOMEM;
 
-	pinfo = info;
-	platform_set_drvdata(pdev, info);
 	info->pdev = pdev;
 	info->night_charging = false;
 	info->diff_fv_val = 0;
@@ -9315,7 +9313,11 @@ static int mtk_charger_probe(struct platform_device *pdev)
 	info->battery_psy = power_supply_get_by_name("battery");
 
 	if (!info->battery_psy) {
-		info->smart_chg = devm_kzalloc(&pdev->dev, sizeof(info->smart_chg)*(SMART_CHG_FEATURE_MAX_NUM+1), GFP_KERNEL);
+		info->smart_chg = devm_kcalloc(&pdev->dev,
+					      SMART_CHG_FEATURE_MAX_NUM + 1,
+					      sizeof(*info->smart_chg), GFP_KERNEL);
+		if (!info->smart_chg)
+			return -ENOMEM;
 		chr_err("%s No battery_psy!\n", __func__);
 	} else if (!info->smart_chg){
 		bm = power_supply_get_drvdata(info->battery_psy);
@@ -9325,6 +9327,8 @@ static int mtk_charger_probe(struct platform_device *pdev)
 	} else
 		chr_err("%s smart_chg already has value!\n", __func__);
 
+	pinfo = info;
+	platform_set_drvdata(pdev, info);
 	mtk_charger_parse_dt(info, &pdev->dev);
 	info->sic_current = info->max_fcc;
 	mutex_init(&info->cable_out_lock);
