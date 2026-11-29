@@ -5882,6 +5882,40 @@ static void check_panel_connection(struct drm_crtc *crtc, struct mtk_dsi *dsi)
 	}
 }
 
+#ifdef CONFIG_MI_DISP_ESD_CHECK
+static bool mtk_dsi_is_charger_boot(void)
+{
+	static int cached = -1;
+	struct device_node *node;
+	const struct {
+		u32 size;
+		u32 tag;
+		u32 bootmode;
+		u32 boottype;
+	} *tag;
+	int len = 0;
+
+	if (cached >= 0)
+		return cached != 0;
+
+	cached = 0;
+	node = of_find_node_by_path("/chosen");
+	if (!node)
+		node = of_find_node_by_path("/chosen@0");
+	if (!node)
+		return false;
+
+	tag = of_get_property(node, "atag,boot", &len);
+	if (tag && len >= (int)sizeof(*tag) &&
+	    tag->size >= sizeof(*tag) && tag->tag == 0x41000802 &&
+	    (tag->bootmode == 8 || tag->bootmode == 9))
+		cached = 1;
+	of_node_put(node);
+
+	return cached != 0;
+}
+#endif
+
 static void mtk_output_dsi_enable(struct mtk_dsi *dsi,
 	int force_lcm_update)
 {
@@ -6106,6 +6140,11 @@ static void mtk_output_dsi_enable(struct mtk_dsi *dsi,
 			goto err_dsi_power_off;
 		}
 #ifdef CONFIG_MI_DISP_ESD_CHECK
+		if (dsi->ddp_comp.id == DDP_COMPONENT_DSI0 &&
+		    !new_doze_state && !dsi->pending_switch &&
+		    ext && ext->funcs && ext->funcs->esd_restore_backlight &&
+		    mtk_dsi_is_charger_boot())
+			ext->funcs->esd_restore_backlight(dsi->panel);
 		if (!new_doze_state)
 			mi_disp_err_flag_esd_check_switch(&dsi->ddp_comp.mtk_crtc->base, true);
 #endif
