@@ -2971,13 +2971,17 @@ static void sic_mode_report_work_func(struct work_struct *work)
 	struct mtk_charger *info = container_of(work, struct mtk_charger, sic_mode_report_work.work);
 	char event[MCA_EVENT_NOTIFY_SIZE] = { 0 };
 	struct mca_event_notify_data event_data = { 0 };
-	int len;
+	int grade, len;
 
 	if (info == NULL)
 		return;
 
-	usb_set_property(USB_PROP_SMART_SIC_MODE, info->smart_sic_mode);
-	len = snprintf(event, MCA_EVENT_NOTIFY_SIZE, "POWER_SUPPLY_SMART_SIC_MODE=%d", info->smart_sic_mode);
+	mutex_lock(&info->sic_mode_lock);
+	grade = READ_ONCE(info->smart_sic_mode);
+	if (!info->sic_report_notify_only && !info->dash_sic_owner)
+		info->smart_sic_mode_changed = true;
+	mutex_unlock(&info->sic_mode_lock);
+	len = snprintf(event, MCA_EVENT_NOTIFY_SIZE, "POWER_SUPPLY_SMART_SIC_MODE=%d", grade);
 	event_data.event = event;
 	event_data.event_len = len;
 	mca_event_report_uevent(&event_data);
@@ -3024,11 +3028,16 @@ static void smart_chg_handle_thermlvl(struct mtk_charger *info, int smart_sic_mo
 
 static void smart_chg_handle_sensing_chg(struct mtk_charger *info)
 {
-	int scene = info->scene, sic_mode = info->sic_mode;
+	int scene = info->scene, sic_mode, sic_mode_setter;
 	int smart_sic_mode = (info->smart_snschg_v2_support || info->smart_snschg_v3_support)? -1 : BALANCED_MODE;
 	int posture_st = info->smart_chg[SMART_CHG_SENSING_CHG].func_val;
 	bool active_stat = false;
 	static int report_retry_cnt = 0;
+
+	mutex_lock(&info->sic_mode_lock);
+	sic_mode = info->sic_mode;
+	sic_mode_setter = info->sic_mode_setter;
+	mutex_unlock(&info->sic_mode_lock);
 
 	if (!info->smart_chg[SMART_CHG_SENSING_CHG].en_ret
 			|| posture_st <= UNKNOW_STAT || posture_st >= STAT_MAX_INDEX)
@@ -3115,20 +3124,27 @@ _sensing_chg_quit:
 
 	if (info->smart_snschg_v2_support || info->smart_snschg_v3_support) {
 		// version2 or version3
-		if (sic_mode == BALANCED_MODE && info->sic_mode_setter == UPPER_SIC_MODE_SETTER) {
+		if (sic_mode == BALANCED_MODE && sic_mode_setter == UPPER_SIC_MODE_SETTER) {
 			chr_err("%s, sensing chg switching not open, quit.\n", __func__);
 			return;
 		}
-		if (smart_sic_mode != info->smart_sic_mode) {
-			info->smart_sic_mode = (smart_sic_mode == -1)? SUPERCHG_MODE : smart_sic_mode;
-			report_retry_cnt = 0;
+		if (smart_sic_mode == -1)
+			smart_sic_mode = SUPERCHG_MODE;
+		if (smart_sic_mode != READ_ONCE(info->smart_sic_mode)) {
 			cancel_delayed_work_sync(&info->sic_mode_report_work);
-			if (active_stat)
-				schedule_delayed_work(&info->sic_mode_report_work, 0);
+			info->sic_report_notify_only = !active_stat;
+			WRITE_ONCE(info->smart_sic_mode, smart_sic_mode);
+			report_retry_cnt = 0;
+			schedule_delayed_work(&info->sic_mode_report_work, 0);
 		} else {
 			if (active_stat && smart_sic_mode != sic_mode) {
 				if (report_retry_cnt++ < 3) {
 					chr_err("%s, retry to report sic_mode %d, cnt %d.\n", __func__, smart_sic_mode, report_retry_cnt);
+					/* Finish a pending inactive notification before reusing its work. */
+					if (info->sic_report_notify_only) {
+						flush_delayed_work(&info->sic_mode_report_work);
+						info->sic_report_notify_only = false;
+					}
 					schedule_delayed_work(&info->sic_mode_report_work, msecs_to_jiffies(3000));
 					return;
 				}

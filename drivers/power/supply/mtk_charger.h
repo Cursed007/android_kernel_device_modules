@@ -1201,6 +1201,12 @@ struct mtk_charger {
 
 	bool vdm_adapter_close_vbus_support;
 	bool direct_cap_change_support;
+
+	struct mutex sic_mode_lock;
+	bool dash_sic_owner;
+	bool smart_sic_mode_changed;
+	bool upper_sic_mode_changed_dischg;
+	bool sic_report_notify_only;
 };
 
 enum power_supply_typec_mode {

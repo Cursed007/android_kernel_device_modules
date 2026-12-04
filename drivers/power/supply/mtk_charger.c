@@ -98,8 +98,6 @@ static const char * const wls_chip_vendor_name[] = {
 
 static struct platform_driver mtk_charger_driver;
 static struct mtk_charger *pinfo = NULL;
-static bool smart_sic_mode_changed = false;
-static bool upper_sic_mode_changed_dischg = false;
 
 #define MT6373_STRUP_ANA_CON1 0x989
 #define MT6368_STRUP_ANA_CON1 0x989
@@ -3869,7 +3867,9 @@ static int mtk_charger_plug_in(struct mtk_charger *info,
 	info->last_ffc_enable = false;
 	info->ffc_disable_force = false;
 	info->cp_sm_run_state = false;
-	upper_sic_mode_changed_dischg = false;
+	mutex_lock(&info->sic_mode_lock);
+	info->upper_sic_mode_changed_dischg = false;
+	mutex_unlock(&info->sic_mode_lock);
 	info->switch_pmic_normal = false;
 	info->wls_last_thermal_level = -1;
 	vote(info->fcc_votable, FCC_DEC_VOTER, false, 0);
@@ -7312,34 +7312,39 @@ static int sic_mode_get(struct mtk_charger *gm,
 	return 0;
 }
 
+/* Both write paths serialize origin and grade, including same-grade requests. */
+static void sic_mode_apply_locked(struct mtk_charger *gm, int val,
+	enum xm_chg_sic_mode_setter setter)
+{
+	gm->sic_mode_setter = setter;
+	gm->sic_mode_same_set = val == gm->sic_mode;
+	gm->sic_mode = val;
+}
+
 static int sic_mode_set(struct mtk_charger *gm,
 	struct mtk_usb_sysfs_field_info *attr,
 	int val)
 {
-	if (smart_sic_mode_changed)
-		gm->sic_mode_setter = SMART_SIC_MODE_SETTER;
-	else
-		gm->sic_mode_setter = UPPER_SIC_MODE_SETTER;
-	chr_err("%s is_chg:%d, val:%d->%d, src:%d \n", __func__, gm->is_charging, gm->sic_mode, val, gm->sic_mode_setter);
+	enum xm_chg_sic_mode_setter setter;
 
-	smart_sic_mode_changed = false;
-	if (!gm->is_charging && gm->sic_mode_setter == UPPER_SIC_MODE_SETTER) {
-		upper_sic_mode_changed_dischg = true;
-	} else if (!gm->is_charging && gm->sic_mode_setter == SMART_SIC_MODE_SETTER && upper_sic_mode_changed_dischg) {
+	mutex_lock(&gm->sic_mode_lock);
+	setter = gm->smart_sic_mode_changed ? SMART_SIC_MODE_SETTER : UPPER_SIC_MODE_SETTER;
+	gm->smart_sic_mode_changed = false;
+	chr_err("%s is_chg:%d, val:%d->%d, src:%d\n", __func__, gm->is_charging, gm->sic_mode, val, setter);
+	if (!gm->is_charging && setter == UPPER_SIC_MODE_SETTER) {
+		gm->upper_sic_mode_changed_dischg = true;
+	} else if (!gm->is_charging && setter == SMART_SIC_MODE_SETTER && gm->upper_sic_mode_changed_dischg) {
 		chr_err("%s not set %d, recover upper sic mode %d \n", __func__, val, gm->sic_mode);
-		gm->smart_sic_mode = gm->sic_mode;
+		WRITE_ONCE(gm->smart_sic_mode, gm->sic_mode);
+		gm->upper_sic_mode_changed_dischg = false;
+		gm->sic_mode_setter = setter;
+		mutex_unlock(&gm->sic_mode_lock);
 		power_supply_changed(gm->usb_psy);
-		upper_sic_mode_changed_dischg = false;
 		return 0;
 	}
 
-	if (val == gm->sic_mode) {
-		gm->sic_mode_same_set = true;
-	} else {
-		gm->sic_mode_same_set = false;
-		gm->sic_mode = val;
-	}
-
+	sic_mode_apply_locked(gm, val, setter);
+	mutex_unlock(&gm->sic_mode_lock);
 	return 0;
 }
 
@@ -7352,14 +7357,90 @@ static int smart_sic_mode_get(struct mtk_charger *gm,
 	return 0;
 }
 
+static int smart_sic_mode_raw_get(struct mtk_charger *gm,
+	struct mtk_usb_sysfs_field_info *attr,
+	int *val)
+{
+	*val = READ_ONCE(gm->smart_sic_mode);
+	return 0;
+}
+
 static int smart_sic_mode_set(struct mtk_charger *gm,
 	struct mtk_usb_sysfs_field_info *attr,
 	int val)
 {
-	smart_sic_mode_changed = true;
-	gm->smart_sic_mode = val;
+	mutex_lock(&gm->sic_mode_lock);
+	gm->smart_sic_mode_changed = true;
+	WRITE_ONCE(gm->smart_sic_mode, val);
+	mutex_unlock(&gm->sic_mode_lock);
 	chr_err("%s val:%d\n", __func__, val);
 	return 0;
+}
+
+/* The owned sysfs command carries its origin in bit 4. */
+#define DASH_SIC_SMART 0x10
+
+static bool dash_sic_grade_valid(int grade)
+{
+	return grade == BALANCED_MODE || grade == SLIGHTCHG_MODE ||
+		grade == MIDDLE_MODE || grade == SUPERCHG_MODE;
+}
+
+static int dash_sic_owner_get(struct mtk_charger *gm,
+	struct mtk_usb_sysfs_field_info *attr, int *val)
+{
+	mutex_lock(&gm->sic_mode_lock);
+	*val = gm->dash_sic_owner;
+	mutex_unlock(&gm->sic_mode_lock);
+	return 0;
+}
+
+static int dash_sic_owner_set(struct mtk_charger *gm,
+	struct mtk_usb_sysfs_field_info *attr, int val)
+{
+	if (val != 0 && val != 1)
+		return -EINVAL;
+
+	mutex_lock(&gm->sic_mode_lock);
+	gm->dash_sic_owner = val;
+	gm->smart_sic_mode_changed = false;
+	mutex_unlock(&gm->sic_mode_lock);
+	return 0;
+}
+
+static int dash_sic_mode_get(struct mtk_charger *gm,
+	struct mtk_usb_sysfs_field_info *attr, int *val)
+{
+	mutex_lock(&gm->sic_mode_lock);
+	*val = -1;
+	if (dash_sic_grade_valid(gm->sic_mode)) {
+		*val = gm->sic_mode;
+		if (gm->sic_mode_setter == SMART_SIC_MODE_SETTER)
+			*val |= DASH_SIC_SMART;
+	}
+	mutex_unlock(&gm->sic_mode_lock);
+	return 0;
+}
+
+static int dash_sic_mode_set(struct mtk_charger *gm,
+	struct mtk_usb_sysfs_field_info *attr, int val)
+{
+	int grade = val & ~DASH_SIC_SMART;
+	int ret = 0;
+
+	if (val != BALANCED_MODE && (!(val & DASH_SIC_SMART) || !dash_sic_grade_valid(grade)))
+		return -EINVAL;
+
+	mutex_lock(&gm->sic_mode_lock);
+	if (gm->dash_sic_owner) {
+		gm->smart_sic_mode_changed = false;
+		sic_mode_apply_locked(gm, grade,
+			val & DASH_SIC_SMART ? SMART_SIC_MODE_SETTER : UPPER_SIC_MODE_SETTER);
+	} else {
+		ret = -EPERM;
+	}
+	mutex_unlock(&gm->sic_mode_lock);
+	return ret;
 }
 
 static int support_eea_chg_get(struct mtk_charger *info,
@@ -7554,8 +7635,12 @@ static ssize_t usb_sysfs_store(struct device *dev,
 
 	usb_attr = container_of(attr,
 		struct mtk_usb_sysfs_field_info, attr);
-	if (usb_attr->set != NULL)
-		usb_attr->set(gm, usb_attr, val);
+	if (usb_attr->set != NULL) {
+		ret = usb_attr->set(gm, usb_attr, val);
+		/* Preserve the legacy store ABI for the existing USB attributes. */
+		if (ret < 0 && (usb_attr->set == dash_sic_owner_set || usb_attr->set == dash_sic_mode_set))
+			return ret;
+	}
 
 	return count;
 }
@@ -7661,6 +7746,10 @@ static struct mtk_usb_sysfs_field_info usb_sysfs_field_tbl[] = {
 	USB_SYSFS_FIELD_RO(is_iphone17_series, USB_PROP_TYPEC_IS_IPHONE17_SERIES),
 	USB_SYSFS_FIELD_RW(swap_count, USB_PROP_TYPEC_SWAP_COUNT),
 	USB_SYSFS_FIELD_RO(revcbl_swap_stat, USB_PROP_TYPEC_REVCBL_SWAP_STAT),
+	/* Keep sysfs-only aliases after all enum-indexed properties. */
+	USB_SYSFS_FIELD_RO(smart_sic_mode_raw, USB_PROP_SMART_SIC_MODE),
+	USB_SYSFS_FIELD_RW(dash_sic_owner, USB_PROP_SIC_MODE),
+	USB_SYSFS_FIELD_RW(dash_sic_mode, USB_PROP_SIC_MODE),
 };
 
 int usb_get_property(enum usb_property bp,
@@ -9268,6 +9357,13 @@ static int mtk_charger_probe(struct platform_device *pdev)
 	if (!info)
 		return -ENOMEM;
 
+	mutex_init(&info->sic_mode_lock);
+	info->sic_mode = -1;
+	info->tmp_sic_mode = -1;
+	info->tmp_sic_mode_chg = -1;
+	info->smart_sic_mode = -1;
+	info->sic_mode_same_set = false;
+
 	info->pdev = pdev;
 	info->night_charging = false;
 	info->diff_fv_val = 0;
@@ -9599,11 +9695,6 @@ static int mtk_charger_probe(struct platform_device *pdev)
 	info->en_power_path = true;
 	info->safety_timer_cmd = -1;
 	info->cmd_pp = -1;
-	info->sic_mode = -1;
-	info->tmp_sic_mode = -1;
-	info->tmp_sic_mode_chg = -1;
-	info->smart_sic_mode = -1;
-	info->sic_mode_same_set = false;
 	info->smart_bypass_mode = 0;
 	info->adapter_imax = -1;
 	info->adapter_nr = -1;
