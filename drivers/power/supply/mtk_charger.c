@@ -6294,7 +6294,9 @@ static int rev_cable_check_set(struct mtk_charger *gm,
 		gm->last_rqc_blocked = 0;
 		gm->last_rqc_status = 0;
 		gm->rev_cable_boosted = 0;
-		gm->reverse_quick_charge = 0;
+		/* A role swap rechecks the cable. Preserve the user's request.
+		 * Unplug, explicit disable and protection still clear it.
+		 */
 	}
 
 	return 0;
