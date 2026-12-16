@@ -1485,6 +1485,8 @@ extern int night_charging_get_flag(void);
 extern int smart_soclmt_get_flag(void);
 extern int smart_pwrboost_get_flag(void);
 extern int smart_bypass_get_flag(void);
+extern bool dash_game_active(struct mtk_charger *info);
+extern void dash_refresh_game(bool active);
 extern void smart_wls_quiet_set_status(void);
 extern void set_soft_reset_status(int val);
 extern int get_soft_reset_status(void);
@@ -1504,6 +1506,7 @@ extern int mtk_set_mt6368_moscon1(struct mtk_charger *info, bool en, int drv_sel
 extern int mtk_set_mt6373_moscon1(struct mtk_charger *info, bool en, int drv_sel);
 extern int mtk_set_mt6373_moscon2(struct mtk_charger *info, bool en, int drv_sel);
 extern int usb_get_property(enum usb_property bp, int *val);
+extern int dash_apply_sic(int grade, bool smart);
 extern int usb_set_property(enum usb_property bp, int val);
 extern int wls_get_property(enum wls_property bp, int *val);
 extern int wls_set_property(enum wls_property bp, int val);

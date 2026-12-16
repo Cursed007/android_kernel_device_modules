@@ -3229,7 +3229,9 @@ static enum alarmtimer_restart smart_bypass_hold_timer_handler(struct alarm *ala
 
 static void smart_chg_handle_bypass_chg(struct mtk_charger *info)
 {
-	int bypass_mode = smart_bypass_get_flag();
+	/* Do not change the global thermal scene or the stock feature bits. */
+	bool game = dash_game_active(info);
+	int bypass_mode = info->smart_chg[SMART_CHG_BYPASS].en_ret || game;
 	int board_temp = info->board_temp / 100;
 	int curr_lmt = 0;
 
@@ -3248,7 +3250,7 @@ static void smart_chg_handle_bypass_chg(struct mtk_charger *info)
 		goto _bypass_chg_quit;
 	}
 
-	switch (info->scene) {
+	switch (game ? TGAME_SCENE : info->scene) {
 	case TGAME_SCENE:
 	case MGAME_SCENE:
 	case YUANSHEN_SCENE:
@@ -3287,6 +3289,8 @@ static void smart_chg_handle_bypass_chg(struct mtk_charger *info)
 	}
 
 _bypass_chg_quit:
+	if (!bypass_mode)
+		info->smart_chg[SMART_CHG_BYPASS].active_status = false;
 	mca_log_err("bypass[%d->%d] soc[%d %d %d] fcc[%d %d %d %d] scene[%d %d] tboard[%d].\n",
 			info->smart_bypass_mode, bypass_mode, info->soc, info->smart_bypass_entry_soc, info->smart_bypass_exit_soc,
 			curr_lmt, info->smart_bypass_fcc, get_client_vote(info->fcc_votable, SMART_BYPASS_VOTE), get_effective_result(info->fcc_votable),

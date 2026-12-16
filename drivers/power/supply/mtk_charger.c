@@ -1186,12 +1186,33 @@ int smart_pwrboost_get_flag(void)
 }
 EXPORT_SYMBOL(smart_pwrboost_get_flag);
 
+/* Foreground game is a short-lived hint, never a persistent charging command.
+ * BOOTTIME includes suspend. The existing monitor owns every current vote.
+ */
+static atomic64_t dash_game_until = ATOMIC64_INIT(0);
+
+void dash_refresh_game(bool active)
+{
+	atomic64_set(&dash_game_until, active ? ktime_get_boottime_seconds() + 15 : 0);
+}
+EXPORT_SYMBOL_GPL(dash_refresh_game);
+
+bool dash_game_active(struct mtk_charger *info)
+{
+	return atomic64_read(&dash_game_until) > ktime_get_boottime_seconds() &&
+		info->smart_bypass_support && READ_ONCE(info->is_charging) &&
+		READ_ONCE(info->screen_status) == DISPLAY_SCREEN_ON &&
+		info->soc >= info->smart_bypass_entry_soc &&
+		info->soc <= info->smart_bypass_exit_soc &&
+		!(info->wlschg_support && info->wls_online);
+}
+
 int smart_bypass_get_flag(void)
 {
-	if(pinfo ==NULL)
+	if (!pinfo || !pinfo->smart_chg)
 		return 0;
 	chr_err("%s smart_bypass=%d\n", __func__, pinfo->smart_chg[SMART_CHG_BYPASS].en_ret);
-	return pinfo->smart_chg[SMART_CHG_BYPASS].en_ret;
+	return pinfo->smart_chg[SMART_CHG_BYPASS].en_ret || dash_game_active(pinfo);
 }
 EXPORT_SYMBOL(smart_bypass_get_flag);
 
@@ -3652,6 +3673,7 @@ static int mtk_charger_plug_out(struct mtk_charger *info)
 	info->dfx_cyclial_recheck_count = 0;
 	info->smart_chg[SMART_CHG_ENDURANCE_PRO].active_status = false;
 	info->smart_chg[SMART_CHG_NAVIGATION].active_status = false;
+	dash_refresh_game(false);
 	info->smart_chg[SMART_CHG_BYPASS].active_status = false;
 	info->night_charge_enable = false;
 	info->smart_soclmt_trig = false;
@@ -7445,6 +7467,26 @@ static int dash_sic_mode_set(struct mtk_charger *gm,
 	return ret;
 }
 
+/* One path for Dash ownership, origin and grade validation. */
+int dash_apply_sic(int grade, bool smart)
+{
+	struct power_supply *psy;
+	struct mtk_charger *gm;
+	int ret;
+
+	if (!dash_sic_grade_valid(grade) || (!smart && grade != BALANCED_MODE))
+		return -EINVAL;
+	psy = power_supply_get_by_name("usb");
+	if (!psy)
+		return -ENODEV;
+	gm = power_supply_get_drvdata(psy);
+	ret = gm ? dash_sic_mode_set(gm, NULL,
+			grade | (smart ? DASH_SIC_SMART : 0)) : -ENODEV;
+	power_supply_put(psy);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(dash_apply_sic);
+
 static int support_eea_chg_get(struct mtk_charger *info,
 	struct mtk_usb_sysfs_field_info *attr,
 	int *val)
@@ -9084,6 +9126,7 @@ static int screen_state_for_charger_callback(struct notifier_block *nb, unsigned
 		if ((val == MI_DISP_DPMS_EVENT) && (blank == MI_DISP_DPMS_POWERDOWN
 					|| blank == MI_DISP_DPMS_LP1 || blank == MI_DISP_DPMS_LP2)) {
 			pinfo->screen_status = DISPLAY_SCREEN_OFF;
+			dash_refresh_game(false);
 		} else if ((val == MI_DISP_DPMS_EVENT) && (blank == MI_DISP_DPMS_ON)) {
 			pinfo->screen_status = DISPLAY_SCREEN_ON;
 #if defined(CONFIG_RUST_DETECTION)

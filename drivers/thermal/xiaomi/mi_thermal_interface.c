@@ -835,18 +835,51 @@ static ssize_t
 thermal_charger_temp_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t len)
 {
-	int val = -1;
+	static DEFINE_MUTEX(grade_lock);
+	int val, rc;
+	bool smart;
 
-	val = simple_strtol(buf, NULL, 10);
-
-	atomic_set(&charger_mode, val);
-	usb_set_property(USB_PROP_SIC_MODE, atomic_read(&charger_mode));
-
+	/* Preserve the untagged Xiaomi ABI. Dash carries the origin in the same
+	 * transaction so smart grade zero stays distinct from manual Balanced.
+	 */
+	mutex_lock(&grade_lock);
+	if (memchr(buf, ':', len)) {
+		rc = -EINVAL;
+		if (len < 3 || buf[1] != ':' || buf[0] < '0' || buf[0] > '9')
+			goto out;
+		val = buf[0] - '0';
+		smart = sysfs_streq(buf + 2, "smart");
+		if (!smart && !sysfs_streq(buf + 2, "manual"))
+			goto out;
+		rc = dash_apply_sic(val, smart);
+	} else {
+		rc = kstrtoint(buf, 10, &val);
+		if (rc)
+			goto out;
+		rc = usb_set_property(USB_PROP_SIC_MODE, val);
+	}
+	if (!rc)
+		atomic_set(&charger_mode, val);
+out:
+	mutex_unlock(&grade_lock);
+	if (rc)
+		return rc;
 	return len;
 }
 
 static DEVICE_ATTR(charger_temp, 0664,
 		   thermal_charger_temp_show, thermal_charger_temp_store);
+
+/* Only a renewable on/off hint. No raw current or thermal controls. */
+static ssize_t dash_smart_charge_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t len)
+{
+	if (!sysfs_streq(buf, "0") && !sysfs_streq(buf, "1"))
+		return -EINVAL;
+	dash_refresh_game(buf[0] == '1');
+	return len;
+}
+static DEVICE_ATTR_WO(dash_smart_charge);
 
 static ssize_t thermal_usb_online_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -936,6 +969,7 @@ static struct attribute *mi_thermal_dev_attr_group[] = {
 #endif
 #ifdef CONFIG_MI_THERMAL_MULTI_CHARGE
 	&dev_attr_charger_temp.attr,
+	&dev_attr_dash_smart_charge.attr,
 	&dev_attr_usb_online.attr,
 #endif
 	NULL,
