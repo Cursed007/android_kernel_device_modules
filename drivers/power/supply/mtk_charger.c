@@ -1199,9 +1199,19 @@ EXPORT_SYMBOL_GPL(dash_refresh_game);
 
 bool dash_game_active(struct mtk_charger *info)
 {
-	return atomic64_read(&dash_game_until) > ktime_get_boottime_seconds() &&
-		info->smart_bypass_support && READ_ONCE(info->is_charging) &&
-		READ_ONCE(info->screen_status) == DISPLAY_SCREEN_ON &&
+	if (atomic64_read(&dash_game_until) <= ktime_get_boottime_seconds())
+		return false;
+
+	if (!info->smart_bypass_support || !READ_ONCE(info->plugged_status) ||
+	    READ_ONCE(info->input_suspend) || READ_ONCE(info->charge_full) ||
+	    READ_ONCE(info->smart_soclmt_trig))
+		return false;
+
+	/* Direct PD charging disables the primary path while the pump runs. */
+	if (!READ_ONCE(info->is_charging) && !READ_ONCE(info->cp_sm_run_state))
+		return false;
+
+	return READ_ONCE(info->screen_status) == DISPLAY_SCREEN_ON &&
 		info->soc >= info->smart_bypass_entry_soc &&
 		info->soc <= info->smart_bypass_exit_soc &&
 		!(info->wlschg_support && info->wls_online);
@@ -9841,4 +9851,5 @@ module_exit(mtk_charger_exit);
 
 MODULE_AUTHOR("wy.chuang <wy.chuang@mediatek.com>");
 MODULE_DESCRIPTION("MTK Charger Driver");
+MODULE_INFO(dash_smart_charge, "primary-pump-v1");
 MODULE_LICENSE("GPL");
