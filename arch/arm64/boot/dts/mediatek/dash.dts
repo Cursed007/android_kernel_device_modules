@@ -619,6 +619,18 @@ bootargs_ext_fac = "cpufreq.default_governor=conservative \
 &snd_audio_dsp {
 	swdsp-smartpa-process-enable = <0x5>;
 	mtk-dsp-call-final = <0x5 0xe 0x13 0x12 0x18000>;
+	mtk-dsp-hfcalldl = <0x1 0xffffffff 0x1b 0xffffffff 0x20000>;
+	mtk-dsp-hfcallul = <0x1 0x9 0xffffffff 0xffffffff 0x30000>;
+	mtk-dsp-hfcallmusic = <0x7 0xffffffff 0xffffffff 0xffffffff 0x30000>;
+	mtk-dsp-ulproc2 = <0x1 0xffffffff 0xffffffff 0xffffffff 0x20000>;
+};
+
+&adsp_core0 {
+	feature-control-bits = /bits/ 64 <0x00000015a8e78fff>;
+};
+
+&adsp_core1 {
+	feature-control-bits = /bits/ 64 <0x000000285118700f>;
 };
 
 &adspsys {
