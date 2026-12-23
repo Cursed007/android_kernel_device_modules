@@ -700,6 +700,16 @@ static struct mtk_adsp_task_attr adsp_task_attr[AUDIO_TASK_DAI_NUM] = {
 				VOICE_CALL_SUB_FEATURE_ID, false},
 	[AUDIO_TASK_CALLUL_ID] = {true, -1, -1, -1,
 				VOICE_CALL_FEATURE_ID, false},
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	[AUDIO_TASK_HFCALL_DL_ID] = {true, -1, -1, -1,
+				      HFCALL_DL_FEATURE_ID, false},
+	[AUDIO_TASK_HFCALL_UL_ID] = {true, -1, -1, -1,
+				      HFCALL_UL_FEATURE_ID, false},
+	[AUDIO_TASK_HFCALL_MUSIC_ID] = {true, -1, -1, -1,
+				      HFCALL_MUSIC_FEATURE_ID, false},
+	[AUDIO_TASK_ULPROC2_ID] = {true, -1, -1, -1,
+				      ULPROC2_FEATURE_ID, false},
+#endif
 #if IS_ENABLED(CONFIG_MTK_ADSP_AUTO_HFP_CLIENT_SUPPORT)
 	[AUDIO_TASK_HFP_CLIENT_RX_ADSP_ID] = {true, -1, -1, -1,
 				HFP_CLIENT_RX_FEATURE_ID, false},
@@ -818,6 +828,13 @@ static struct audio_dsp_dram *mtk_get_adsp_sharemem_block(int audio_task_id)
 		return adsp_sharemem_mdul_mblock;
 	case AUDIO_TASK_CALLDL_ID:
 		return adsp_sharemem_calldl_mblock;
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	/* Each task uses the same size template but allocates its own two 1 KiB buffers. */
+	case AUDIO_TASK_HFCALL_DL_ID:
+	case AUDIO_TASK_HFCALL_UL_ID:
+	case AUDIO_TASK_HFCALL_MUSIC_ID:
+	case AUDIO_TASK_ULPROC2_ID:
+#endif
 	case AUDIO_TASK_CALLUL_ID:
 		return adsp_sharemem_callul_mblock;
 #if IS_ENABLED(CONFIG_MTK_ADSP_AUTO_HFP_CLIENT_SUPPORT)

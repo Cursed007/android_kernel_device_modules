@@ -1188,6 +1188,24 @@ SND_SOC_DAILINK_DEFS(dspulproc,
 	DAILINK_COMP_ARRAY(COMP_CPU("audio_task_ulproc_dai")),
 	DAILINK_COMP_ARRAY(COMP_DUMMY()),
 	DAILINK_COMP_ARRAY(COMP_PLATFORM("snd-audio-dsp")));
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+SND_SOC_DAILINK_DEFS(dspulproc2,
+	DAILINK_COMP_ARRAY(COMP_CPU("audio_task_ulproc2_dai")),
+	DAILINK_COMP_ARRAY(COMP_DUMMY()),
+	DAILINK_COMP_ARRAY(COMP_PLATFORM("snd-audio-dsp")));
+SND_SOC_DAILINK_DEFS(dsphfcallul,
+	DAILINK_COMP_ARRAY(COMP_CPU("audio_task_hfcall_ul_dai")),
+	DAILINK_COMP_ARRAY(COMP_DUMMY()),
+	DAILINK_COMP_ARRAY(COMP_PLATFORM("snd-audio-dsp")));
+SND_SOC_DAILINK_DEFS(dsphfcalldl,
+	DAILINK_COMP_ARRAY(COMP_CPU("audio_task_hfcall_dl_dai")),
+	DAILINK_COMP_ARRAY(COMP_DUMMY()),
+	DAILINK_COMP_ARRAY(COMP_PLATFORM("snd-audio-dsp")));
+SND_SOC_DAILINK_DEFS(dsphfcallmusic,
+	DAILINK_COMP_ARRAY(COMP_CPU("audio_task_hfcall_music_dai")),
+	DAILINK_COMP_ARRAY(COMP_DUMMY()),
+	DAILINK_COMP_ARRAY(COMP_PLATFORM("snd-audio-dsp")));
+#endif
 SND_SOC_DAILINK_DEFS(dspechodl,
 	DAILINK_COMP_ARRAY(COMP_CPU("audio_task_echodl_dai")),
 	DAILINK_COMP_ARRAY(COMP_DUMMY()),
@@ -2376,6 +2394,28 @@ static struct snd_soc_dai_link mt6991_mt6681_dai_links[] = {
 		.stream_name = "DSP_Capture_Process",
 		SND_SOC_DAILINK_REG(dspulproc),
 	},
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	{
+		.name = "DSP_Capture_Process2",
+		.stream_name = "DSP_Capture_Process2",
+		SND_SOC_DAILINK_REG(dspulproc2),
+	},
+	{
+		.name = "DSP_HFCall_UL",
+		.stream_name = "DSP_HFCall_UL",
+		SND_SOC_DAILINK_REG(dsphfcallul),
+	},
+	{
+		.name = "DSP_HFCall_DL",
+		.stream_name = "DSP_HFCall_DL",
+		SND_SOC_DAILINK_REG(dsphfcalldl),
+	},
+	{
+		.name = "DSP_HFCall_Music",
+		.stream_name = "DSP_HFCall_Music",
+		SND_SOC_DAILINK_REG(dsphfcallmusic),
+	},
+#endif
 	{
 		.name = "DSP_Playback_Echoref",
 		.stream_name = "DSP_Playback_Echoref",

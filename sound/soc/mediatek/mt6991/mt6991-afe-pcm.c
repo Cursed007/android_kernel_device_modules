@@ -1360,6 +1360,10 @@ static int mt6991_adsp_mem_get(struct snd_kcontrol *kcontrol,
 	case AUDIO_TASK_USBDL_ID:
 	case AUDIO_TASK_MDUL_ID:
 	case AUDIO_TASK_CALLDL_ID:
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	case AUDIO_TASK_HFCALL_UL_ID:
+	case AUDIO_TASK_HFCALL_MUSIC_ID:
+#endif
 #if (IS_ENABLED(CONFIG_SND_SOC_MTK_AUTO_AUDIO_DSP) && IS_ENABLED(CONFIG_MTK_ADSP_AUTO_MULTI_PLAYBACK_SUPPORT))
 	case AUDIO_TASK_SUB_PLAYBACK_ID:
 #endif
@@ -1372,6 +1376,9 @@ static int mt6991_adsp_mem_get(struct snd_kcontrol *kcontrol,
 	case AUDIO_TASK_CAPTURE_UL1_ID:
 	case AUDIO_TASK_FM_ADSP_ID:
 	case AUDIO_TASK_BTUL_ID:
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	case AUDIO_TASK_HFCALL_DL_ID:
+#endif
 	case AUDIO_TASK_ECHO_REF_ID:
 	case AUDIO_TASK_USBUL_ID:
 	case AUDIO_TASK_MDDL_ID:
@@ -1430,6 +1437,10 @@ static int mt6991_adsp_mem_set(struct snd_kcontrol *kcontrol,
 	case AUDIO_TASK_USBDL_ID:
 	case AUDIO_TASK_MDUL_ID:
 	case AUDIO_TASK_CALLDL_ID:
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	case AUDIO_TASK_HFCALL_UL_ID:
+	case AUDIO_TASK_HFCALL_MUSIC_ID:
+#endif
 		dl_memif_num = get_dsp_task_attr(task_id,
 						 ADSP_TASK_ATTR_MEMDL);
 		break;
@@ -1439,6 +1450,9 @@ static int mt6991_adsp_mem_set(struct snd_kcontrol *kcontrol,
 	case AUDIO_TASK_USBUL_ID:
 	case AUDIO_TASK_MDDL_ID:
 	case AUDIO_TASK_BTUL_ID:
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	case AUDIO_TASK_HFCALL_DL_ID:
+#endif
 #if IS_ENABLED(CONFIG_SND_SOC_MTK_AUTO_AUDIO_DSP)
 	case AUDIO_TASK_CAPTURE_MCH_ID:
 #endif
@@ -2134,6 +2148,16 @@ static const struct snd_kcontrol_new mt6991_pcm_kcontrols[] = {
 			   SND_SOC_NOPM, 0, 0x1, 0,
 			   mt6991_adsp_mem_get,
 			   mt6991_adsp_mem_set),
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	SOC_SINGLE_EXT("adsp_hfcall_dl_sharemem_scenario",
+		       SND_SOC_NOPM, 0, 0x1, 0,
+		       mt6991_adsp_mem_get,
+		       mt6991_adsp_mem_set),
+	SOC_SINGLE_EXT("adsp_hfcall_ul_sharemem_scenario",
+		       SND_SOC_NOPM, 0, 0x1, 0,
+		       mt6991_adsp_mem_get,
+		       mt6991_adsp_mem_set),
+#endif
 	SOC_SINGLE_EXT("adsp_echoref_sharemem_scenario",
 		       SND_SOC_NOPM, 0, 0x1, 0,
 		       mt6991_adsp_mem_get,
@@ -2166,6 +2190,12 @@ static const struct snd_kcontrol_new mt6991_pcm_kcontrols[] = {
 		       SND_SOC_NOPM, 0, 0x1, 0,
 		       mt6991_adsp_mem_get,
 		       mt6991_adsp_mem_set),
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	SOC_SINGLE_EXT("adsp_hfincallmusic_sharemem_scenario",
+		       SND_SOC_NOPM, 0, 0x1, 0,
+		       mt6991_adsp_mem_get,
+		       mt6991_adsp_mem_set),
+#endif
 #if IS_ENABLED(CONFIG_MTK_ADSP_AUTO_HFP_CLIENT_SUPPORT)
 	SOC_SINGLE_EXT("adsp_hfp_client_rx_sharemem_scenario",
 		       SND_SOC_NOPM, 0, 0x1, 0,

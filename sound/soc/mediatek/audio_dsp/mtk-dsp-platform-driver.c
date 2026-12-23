@@ -76,14 +76,33 @@ static inline unsigned long clr_bit(int bit, unsigned long *addr)
 }
 #endif
 
+static int dsp_control_task_id(const char *control)
+{
+	const char *name;
+	int id;
+
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	/* Check the longer names before the legacy "music" and "ulproc" matches. */
+	if (str_has_prefix(control, "dsp_hfcall_music_"))
+		return AUDIO_TASK_HFCALL_MUSIC_ID;
+	if (str_has_prefix(control, "dsp_ulproc2_"))
+		return AUDIO_TASK_ULPROC2_ID;
+#endif
+	for (id = 0; id < AUDIO_TASK_DAI_NUM; id++) {
+		name = get_str_by_dsp_dai_id(id);
+		if (name && strstr(control, name))
+			return id;
+	}
+
+	return -1;
+}
+
 static int dsp_task_attr_set(struct snd_kcontrol *kcontrol,
 			     struct snd_ctl_elem_value *ucontrol)
 {
 	int val = ucontrol->value.integer.value[0];
-	int id;
-	int dsp_task_id = -1;
+	int dsp_task_id;
 	int attr_id = -1;
-	const char *name = NULL;
 
 	/* get task attribute id */
 	if (strstr(kcontrol->id.name, "_ref_runtime"))
@@ -98,17 +117,7 @@ static int dsp_task_attr_set(struct snd_kcontrol *kcontrol,
 		return -1;
 	}
 
-	/* get dsp task id */
-	for (id = 0; id < AUDIO_TASK_DAI_NUM; id++) {
-		name = get_str_by_dsp_dai_id(id);
-		if (!name)
-			continue;
-
-		if (strstr(kcontrol->id.name, name)) {
-			dsp_task_id = id;
-			break;
-		}
-	}
+	dsp_task_id = dsp_control_task_id(kcontrol->id.name);
 
 	if (dsp_task_id < 0) {
 		pr_info("%s(), %s dsp_task_id not support\n",
@@ -124,10 +133,8 @@ static int dsp_task_attr_set(struct snd_kcontrol *kcontrol,
 static int dsp_task_attr_get(struct snd_kcontrol *kcontrol,
 			     struct snd_ctl_elem_value *ucontrol)
 {
-	int id;
-	int dsp_task_id = -1;
+	int dsp_task_id;
 	int attr_id;
-	const char *name = NULL;
 
 	/* get task attribute id */
 	if (strstr(kcontrol->id.name, "_ref_runtime"))
@@ -142,17 +149,7 @@ static int dsp_task_attr_get(struct snd_kcontrol *kcontrol,
 		return -1;
 	}
 
-	/* get dsp task id */
-	for (id = 0; id < AUDIO_TASK_DAI_NUM; id++) {
-		name = get_str_by_dsp_dai_id(id);
-		if (!name)
-			continue;
-
-		if (strstr(kcontrol->id.name, name)) {
-			dsp_task_id = id;
-			break;
-		}
-	}
+	dsp_task_id = dsp_control_task_id(kcontrol->id.name);
 
 	if (dsp_task_id < 0) {
 		pr_info("%s(), %s dsp_task_id not support\n",
@@ -477,6 +474,14 @@ static const struct snd_kcontrol_new dsp_platform_kcontrols[] = {
 		       dsp_task_attr_get, dsp_task_attr_set),
 	SOC_SINGLE_EXT("dsp_btul_default_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_task_attr_get, dsp_task_attr_set),
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	SOC_SINGLE_EXT("dsp_hfcall_dl_default_en", SND_SOC_NOPM, 0, 0x1, 0,
+		       dsp_task_attr_get, dsp_task_attr_set),
+	SOC_SINGLE_EXT("dsp_hfcall_ul_default_en", SND_SOC_NOPM, 0, 0x1, 0,
+		       dsp_task_attr_get, dsp_task_attr_set),
+	SOC_SINGLE_EXT("dsp_hfcall_music_default_en", SND_SOC_NOPM, 0, 0xff, 0,
+		       dsp_task_attr_get, dsp_task_attr_set),
+#endif
 	SOC_SINGLE_EXT("dsp_dataprovider_default_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_task_attr_get, dsp_task_attr_set),
 	SOC_SINGLE_EXT("dsp_call_final_default_en", SND_SOC_NOPM, 0, 0xff, 0,
@@ -505,6 +510,10 @@ static const struct snd_kcontrol_new dsp_platform_kcontrols[] = {
 #endif
 	SOC_SINGLE_EXT("dsp_ulproc_default_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_task_attr_get, dsp_task_attr_set),
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	SOC_SINGLE_EXT("dsp_ulproc2_default_en", SND_SOC_NOPM, 0, 0x1, 0,
+		       dsp_task_attr_get, dsp_task_attr_set),
+#endif
 	SOC_SINGLE_EXT("dsp_echoref_default_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_task_attr_get, dsp_task_attr_set),
 	SOC_SINGLE_EXT("dsp_echodl_default_en", SND_SOC_NOPM, 0, 0x1, 0,
@@ -599,6 +608,14 @@ static const struct snd_kcontrol_new dsp_platform_kcontrols[] = {
 		       dsp_task_attr_get, dsp_task_attr_set),
 	SOC_SINGLE_EXT("dsp_btul_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_task_attr_get, dsp_task_attr_set),
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	SOC_SINGLE_EXT("dsp_hfcall_dl_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
+		       dsp_task_attr_get, dsp_task_attr_set),
+	SOC_SINGLE_EXT("dsp_hfcall_ul_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
+		       dsp_task_attr_get, dsp_task_attr_set),
+	SOC_SINGLE_EXT("dsp_hfcall_music_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
+		       dsp_task_attr_get, dsp_task_attr_set),
+#endif
 	SOC_SINGLE_EXT("dsp_dataprovider_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_task_attr_get, dsp_task_attr_set),
 	SOC_SINGLE_EXT("dsp_fast_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
@@ -617,6 +634,10 @@ static const struct snd_kcontrol_new dsp_platform_kcontrols[] = {
 		       dsp_task_attr_get, dsp_task_attr_set),
 	SOC_SINGLE_EXT("dsp_ulproc_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_task_attr_get, dsp_task_attr_set),
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	SOC_SINGLE_EXT("dsp_ulproc2_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
+		       dsp_task_attr_get, dsp_task_attr_set),
+#endif
 	SOC_SINGLE_EXT("dsp_echoref_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_task_attr_get, dsp_task_attr_set),
 	SOC_SINGLE_EXT("dsp_echodl_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,

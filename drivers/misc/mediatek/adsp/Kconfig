@@ -36,6 +36,18 @@ config MTK_ADSP_V2
 	  Set Y to enable this feature.
 	  If unsure, say N.
 
+config MTK_ADSP_DASH_OS4
+	bool "Dash MT6991 HyperOS 4 audio firmware"
+	depends on MTK_ADSP_V2 && MTK_AUDIO_IPI
+	depends on DEVICE_MODULES_SND_SOC_MT6991 && SND_SOC_MTK_AUDIO_DSP
+	depends on SND_SOC_MTK_AUTO_AUDIO_DSP = n
+	depends on MTK_ADSP_AUTO_HFP_CLIENT_SUPPORT = n && MTK_ADSP_AUTO_ANC_SUPPORT = n
+	depends on MTK_ADSP_AUTO_EXTSTREAM_SUPPORT = n
+	help
+	  Select the 64-bit C2C header, 48 IPI scenes and extra phone audio
+	  routes used by the Dash HyperOS 4 DSP firmware. Leave this off for
+	  older firmware and other MT6991 products.
+
 config MTK_ADSP_LEGACY
 	tristate "MTK Audio DSP legacy"
 	depends on MTK_AUDIODSP_SUPPORT

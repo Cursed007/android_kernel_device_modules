@@ -79,6 +79,12 @@ static char *dsp_task_dsp_name[AUDIO_TASK_DAI_NUM] = {
 	[AUDIO_TASK_MDUL_ID]        = "mtk-dsp-mdul",
 	[AUDIO_TASK_CALLDL_ID]      = "mtk-dsp-calldl",
 	[AUDIO_TASK_CALLUL_ID]      = "mtk-dsp-callul",
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	[AUDIO_TASK_HFCALL_DL_ID] = "mtk-dsp-hfcalldl",
+	[AUDIO_TASK_HFCALL_UL_ID] = "mtk-dsp-hfcallul",
+	[AUDIO_TASK_HFCALL_MUSIC_ID] = "mtk-dsp-hfcallmusic",
+	[AUDIO_TASK_ULPROC2_ID] = "mtk-dsp-ulproc2",
+#endif
 #if IS_ENABLED(CONFIG_MTK_ADSP_AUTO_HFP_CLIENT_SUPPORT)
 	[AUDIO_TASK_HFP_CLIENT_RX_ADSP_ID]      = "mtk-dsp-hfp-client-rx",
 	[AUDIO_TASK_HFP_CLIENT_TX_ADSP_ID]      = "mtk-dsp-hfp-client-tx",

@@ -238,6 +238,41 @@ static struct snd_soc_dai_driver mtk_dai_dsp_driver[] = {
 				.formats = MTK_I2S_FORMATS,
 			},
 	},
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	{
+		.name = "audio_task_hfcall_dl_dai",
+		.id = AUDIO_TASK_HFCALL_DL_ID,
+		.capture = {
+			.stream_name = "DSP_HFCall_DL",
+			.channels_min = 1,
+			.channels_max = 4,
+			.rates = MTK_I2S_RATES,
+			.formats = MTK_I2S_FORMATS,
+		},
+	},
+	{
+		.name = "audio_task_hfcall_ul_dai",
+		.id = AUDIO_TASK_HFCALL_UL_ID,
+		.playback = {
+			.stream_name = "DSP_HFCall_UL",
+			.channels_min = 1,
+			.channels_max = 2,
+			.rates = MTK_I2S_RATES,
+			.formats = MTK_I2S_FORMATS,
+		},
+	},
+	{
+		.name = "audio_task_hfcall_music_dai",
+		.id = AUDIO_TASK_HFCALL_MUSIC_ID,
+		.playback = {
+			.stream_name = "DSP_HFCall_Music",
+			.channels_min = 1,
+			.channels_max = 2,
+			.rates = MTK_I2S_RATES,
+			.formats = MTK_I2S_FORMATS,
+		},
+	},
+#endif
 	{
 		.name = "audio_task_ulproc_dai",
 		.id = AUDIO_TASK_UL_PROCESS_ID,
@@ -249,6 +284,19 @@ static struct snd_soc_dai_driver mtk_dai_dsp_driver[] = {
 				.formats = MTK_I2S_FORMATS,
 			},
 	},
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	{
+		.name = "audio_task_ulproc2_dai",
+		.id = AUDIO_TASK_ULPROC2_ID,
+		.capture = {
+			.stream_name = "DSP_Capture_Process2",
+			.channels_min = 1,
+			.channels_max = 4,
+			.rates = MTK_I2S_RATES,
+			.formats = MTK_I2S_FORMATS,
+		},
+	},
+#endif
 	{
 		.name = "audio_task_echoref_dai",
 		.id = AUDIO_TASK_ECHO_REF_ID,

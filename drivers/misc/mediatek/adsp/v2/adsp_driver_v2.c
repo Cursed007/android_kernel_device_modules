@@ -77,6 +77,7 @@ const struct adsp_core_description mt6983_adsp_c0_desc = {
 	}
 };
 
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
 static const struct adsp_core_description mt6991_adsp_c0_desc = {
 	.id = 0,
 	.name = "adsp_0",
@@ -101,6 +102,7 @@ static const struct adsp_core_description mt6991_adsp_c0_desc = {
 		.after_bootup = adsp_after_bootup,
 	}
 };
+#endif
 
 const struct adsp_core_description mt6983_adsp_c1_desc = {
 	.id = 1,
@@ -167,7 +169,11 @@ static const struct of_device_id adsp_core_of_ids[] = {
 	{ .compatible = "mediatek,mt6897-adsp_core_1", .data = &mt6983_adsp_c1_desc},
 	{ .compatible = "mediatek,mt6989-adsp_core_0", .data = &mt6983_adsp_c0_desc},
 	{ .compatible = "mediatek,mt6989-adsp_core_1", .data = &mt6983_adsp_c1_desc},
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
 	{ .compatible = "mediatek,mt6991-adsp_core_0", .data = &mt6991_adsp_c0_desc},
+#else
+	{ .compatible = "mediatek,mt6991-adsp_core_0", .data = &mt6983_adsp_c0_desc},
+#endif
 	{ .compatible = "mediatek,mt6991-adsp_core_1", .data = &mt6983_adsp_c1_desc},
 	{ .compatible = "mediatek,mt6899-adsp_core_0", .data = &mt6983_adsp_c0_desc},
 	{ .compatible = "mediatek,mt6899-adsp_core_1", .data = &mt6983_adsp_c1_desc},

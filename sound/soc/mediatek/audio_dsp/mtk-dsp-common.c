@@ -70,6 +70,12 @@ static char *dsp_task_name[AUDIO_TASK_DAI_NUM] = {
 	[AUDIO_TASK_DYNAMIC_ID]      = "dynamic",
 	[AUDIO_TASK_CALLDL_ID]       = "calldl",
 	[AUDIO_TASK_CALLUL_ID]       = "callul",
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	[AUDIO_TASK_HFCALL_DL_ID] = "hfcall_dl",
+	[AUDIO_TASK_HFCALL_UL_ID] = "hfcall_ul",
+	[AUDIO_TASK_HFCALL_MUSIC_ID] = "hfcall_music",
+	[AUDIO_TASK_ULPROC2_ID] = "ulproc2",
+#endif
 #if IS_ENABLED(CONFIG_MTK_ADSP_AUTO_HFP_CLIENT_SUPPORT)
 	[AUDIO_TASK_HFP_CLIENT_RX_ADSP_ID]    = "hfp_client_rx",
 #endif
@@ -137,6 +143,12 @@ static int dsp_task_scence[AUDIO_TASK_DAI_NUM] = {
 	[AUDIO_TASK_DYNAMIC_ID]     = TASK_SCENE_DYNAMIC,
 	[AUDIO_TASK_CALLDL_ID]      = TASK_SCENE_PHONE_CALL_SUB,
 	[AUDIO_TASK_CALLUL_ID]      = TASK_SCENE_PHONE_CALL,
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	[AUDIO_TASK_HFCALL_DL_ID] = TASK_SCENE_HFCALL_DL,
+	[AUDIO_TASK_HFCALL_UL_ID] = TASK_SCENE_HFCALL_UL,
+	[AUDIO_TASK_HFCALL_MUSIC_ID] = TASK_SCENE_HFCALL_MUSIC,
+	[AUDIO_TASK_ULPROC2_ID] = TASK_SCENE_ULPROC2,
+#endif
 #if IS_ENABLED(CONFIG_MTK_ADSP_AUTO_HFP_CLIENT_SUPPORT)
 	[AUDIO_TASK_HFP_CLIENT_RX_ADSP_ID]  = TASK_SCENE_HFP_CLIENT_RX,
 #endif
@@ -429,6 +441,10 @@ int get_dsp_task_id_from_str(const char *task_name)
 	int ret = -1;
 	int id;
 
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	if (!strcmp(task_name, "adsp_hfincallmusic_sharemem_scenario"))
+		return AUDIO_TASK_HFCALL_MUSIC_ID;
+#endif
 	for (id = 0; id < AUDIO_TASK_DAI_NUM; id++) {
 		if (strstr(task_name, dsp_task_name[id]))
 			ret = id;

@@ -52,6 +52,12 @@ static struct adsp_feature_tb feature_table[ADSP_NUM_FEATURE_ID] = {
 	[BLE_CALL_DL_FEATURE_ID]      = {.name = "blecalldl"},
 	[BLE_CALL_UL_FEATURE_ID]      = {.name = "blecallul"},
 	[PCIE_FEATURE_ID]             = {.name = "pcie"},
+#if IS_ENABLED(CONFIG_MTK_ADSP_DASH_OS4)
+	[HFCALL_DL_FEATURE_ID] = {.name = "hfcall_dl"},
+	[HFCALL_UL_FEATURE_ID] = {.name = "hfcall_ul"},
+	[HFCALL_MUSIC_FEATURE_ID] = {.name = "hfcall_music"},
+	[ULPROC2_FEATURE_ID] = {.name = "ulproc2"},
+#endif
 #if IS_ENABLED(CONFIG_MTK_ADSP_AUTO_HFP_CLIENT_SUPPORT)
 	[HFP_CLIENT_RX_FEATURE_ID]    = {.name = "hfp_client_rx"},
 #endif
