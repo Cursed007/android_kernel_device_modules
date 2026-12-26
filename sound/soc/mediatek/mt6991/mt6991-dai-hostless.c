@@ -269,7 +269,6 @@ static const struct snd_soc_dapm_route mtk_dai_hostless_routes[] = {
 	{"HW_SRC_3_IN_CH1", "I2SIN4_CH7", "Hostless_SRC_3_DL"},
 	{"HW_SRC_3_IN_CH2", "I2SIN4_CH8", "Hostless_SRC_3_DL"},
 	{"Hostless_SRC_3_UL", NULL, "HW_SRC_3_Out"},
-	{"Hostless_HW_SRC_3_IN_UL", NULL, "HW_SRC_3_Out"},
 
 	/* Hostless_SRC_bargein */
 	{"HW_SRC_0_IN_CH1", "I2SIN0_CH1", "Hostless_SRC_Bargein_DL"},
